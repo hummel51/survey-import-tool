@@ -1,0 +1,888 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Survey Importer</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<style>
+  :root{
+    --bg-deep:#0d1117;
+    --bg-panel:#161d27;
+    --bg-raised:#1e2733;
+    --border:#2a3441;
+    --text-primary:#e7ecf1;
+    --text-muted:#8993a1;
+    --accent-amber:#e8a33d;
+    --accent-amber-dim:#8a6427;
+    --accent-cyan:#4dd8d0;
+    --danger:#d9636c;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--bg-deep);
+    color:var(--text-primary);
+    font-family:var(--sans);
+    min-height:100vh;
+    padding:32px 20px 60px;
+  }
+  .wrap{max-width:1080px;margin:0 auto;}
+  .eyebrow{
+    font-family:var(--mono);
+    font-size:11px;
+    letter-spacing:.14em;
+    text-transform:uppercase;
+    color:var(--accent-amber);
+    margin:0 0 6px;
+  }
+  h1{
+    font-size:26px;
+    margin:0 0 6px;
+    font-weight:650;
+    letter-spacing:-0.01em;
+  }
+  .subtitle{
+    color:var(--text-muted);
+    font-size:14px;
+    margin:0 0 28px;
+    max-width:620px;
+    line-height:1.5;
+  }
+  .layout{
+    display:grid;
+    grid-template-columns:36px 1fr;
+    gap:22px;
+    align-items:stretch;
+  }
+  .rail{
+    position:relative;
+    background:linear-gradient(180deg, var(--bg-raised), var(--bg-panel));
+    border:1px solid var(--border);
+    border-radius:8px;
+    min-height:420px;
+    overflow:hidden;
+  }
+  .rail-spine{
+    position:absolute;
+    left:50%;
+    top:0;
+    bottom:0;
+    width:1px;
+    background:var(--border);
+    transform:translateX(-50%);
+  }
+  .rail-tick{
+    position:absolute;
+    left:50%;
+    transform:translateX(-50%);
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    color:var(--text-muted);
+    font-family:var(--mono);
+    font-size:9px;
+    white-space:nowrap;
+  }
+  .rail-tick::before{
+    content:"";
+    width:9px;height:1px;
+    background:var(--accent-cyan);
+    margin-bottom:3px;
+  }
+  .rail-empty{
+    position:absolute;
+    inset:0;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    writing-mode:vertical-rl;
+    color:var(--border);
+    font-family:var(--mono);
+    font-size:10px;
+    letter-spacing:.2em;
+  }
+  .panel{
+    background:var(--bg-panel);
+    border:1px solid var(--border);
+    border-radius:10px;
+    padding:24px;
+  }
+  .drop{
+    border:1.5px dashed var(--border);
+    border-radius:10px;
+    padding:48px 24px;
+    text-align:center;
+    cursor:pointer;
+    transition:border-color .15s, background .15s;
+  }
+  .drop:hover, .drop.drag{
+    border-color:var(--accent-amber);
+    background:rgba(232,163,61,0.04);
+  }
+  .drop-title{font-size:15px;font-weight:600;margin:0 0 6px;}
+  .drop-sub{font-size:12.5px;color:var(--text-muted);margin:0;}
+  .drop input{display:none;}
+  .status-row{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    margin-bottom:18px;
+    flex-wrap:wrap;
+    gap:10px;
+  }
+  .filename{
+    font-family:var(--mono);
+    font-size:13px;
+    color:var(--accent-cyan);
+  }
+  .reset-btn{
+    background:none;
+    border:1px solid var(--border);
+    color:var(--text-muted);
+    font-size:12px;
+    padding:6px 12px;
+    border-radius:6px;
+    cursor:pointer;
+    font-family:var(--sans);
+  }
+  .reset-btn:hover{border-color:var(--text-muted);color:var(--text-primary);}
+  .section-label{
+    font-family:var(--mono);
+    font-size:11px;
+    letter-spacing:.1em;
+    text-transform:uppercase;
+    color:var(--text-muted);
+    margin:0 0 12px;
+  }
+  .map-grid{
+    display:grid;
+    grid-template-columns:repeat(auto-fill, minmax(200px,1fr));
+    gap:10px;
+    margin-bottom:24px;
+  }
+  .map-card{
+    background:var(--bg-raised);
+    border:1px solid var(--border);
+    border-radius:8px;
+    padding:12px;
+  }
+  .map-card .target{
+    font-family:var(--mono);
+    font-size:12.5px;
+    font-weight:600;
+    margin-bottom:8px;
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+  }
+  .pill{
+    font-size:9.5px;
+    padding:2px 7px;
+    border-radius:99px;
+    font-family:var(--sans);
+    font-weight:600;
+    letter-spacing:.02em;
+  }
+  .pill.ok{background:rgba(77,216,208,0.14);color:var(--accent-cyan);}
+  .pill.no{background:rgba(217,99,108,0.14);color:var(--danger);}
+  select{
+    width:100%;
+    background:var(--bg-panel);
+    color:var(--text-primary);
+    border:1px solid var(--border);
+    border-radius:6px;
+    padding:7px 8px;
+    font-size:12.5px;
+    font-family:var(--sans);
+  }
+  select:focus{outline:2px solid var(--accent-amber);outline-offset:1px;}
+  .preview-wrap{
+    border:1px solid var(--border);
+    border-radius:8px;
+    overflow:auto;
+    max-height:340px;
+    margin-bottom:22px;
+  }
+  table{border-collapse:collapse;width:100%;font-family:var(--mono);font-size:12px;}
+  thead th{
+    position:sticky;top:0;
+    background:var(--bg-raised);
+    text-align:left;
+    padding:9px 12px;
+    color:var(--accent-amber);
+    border-bottom:1px solid var(--border);
+    white-space:nowrap;
+    font-weight:600;
+  }
+  tbody td{
+    padding:7px 12px;
+    border-bottom:1px solid rgba(42,52,65,0.5);
+    color:var(--text-primary);
+    white-space:nowrap;
+    font-variant-numeric:tabular-nums;
+  }
+  tbody td.blank{color:var(--text-muted);font-style:italic;}
+  tbody tr:hover{background:rgba(255,255,255,0.02);}
+  .footer-row{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:16px;
+    flex-wrap:wrap;
+  }
+  .row-count{font-size:12.5px;color:var(--text-muted);}
+  .export-btn{
+    background:var(--accent-amber);
+    color:#1a1206;
+    border:none;
+    padding:11px 22px;
+    border-radius:8px;
+    font-size:14px;
+    font-weight:700;
+    cursor:pointer;
+    letter-spacing:.01em;
+  }
+  .export-btn:hover{background:#f0b158;}
+  .export-btn:disabled{background:var(--accent-amber-dim);color:rgba(0,0,0,0.4);cursor:not-allowed;}
+  .error-box{
+    background:rgba(217,99,108,0.08);
+    border:1px solid rgba(217,99,108,0.3);
+    color:var(--danger);
+    padding:12px 16px;
+    border-radius:8px;
+    font-size:13px;
+    margin-bottom:18px;
+  }
+  .hint{font-size:11.5px;color:var(--text-muted);margin-top:10px;line-height:1.5;}
+
+  .step-head{
+    display:flex;
+    align-items:center;
+    gap:10px;
+    margin-bottom:14px;
+  }
+  .step-num{
+    width:22px;height:22px;
+    border-radius:50%;
+    background:var(--accent-amber);
+    color:#1a1206;
+    font-family:var(--mono);
+    font-size:11.5px;
+    font-weight:700;
+    display:flex;align-items:center;justify-content:center;
+    flex-shrink:0;
+  }
+  .step-num.done{background:var(--accent-cyan);}
+  .step-num.locked{background:var(--bg-raised);color:var(--text-muted);border:1px solid var(--border);}
+  .step-title{font-size:14.5px;font-weight:650;}
+  .step-panel{margin-bottom:18px;}
+  .field-label{
+    font-size:12px;color:var(--text-muted);
+    display:block;margin-bottom:6px;
+  }
+  .well-input{
+    width:100%;
+    background:var(--bg-raised);
+    color:var(--text-primary);
+    border:1px solid var(--border);
+    border-radius:6px;
+    padding:9px 10px;
+    font-size:13.5px;
+    font-family:var(--sans);
+    margin-bottom:14px;
+  }
+  .well-input:focus{outline:2px solid var(--accent-amber);outline-offset:1px;}
+  .rig-link{
+    display:inline-flex;
+    align-items:center;
+    gap:6px;
+    font-size:12.5px;
+    color:var(--accent-cyan);
+    text-decoration:none;
+    border:1px solid var(--border);
+    padding:7px 12px;
+    border-radius:6px;
+    margin-bottom:16px;
+  }
+  .rig-link:hover{border-color:var(--accent-cyan);}
+  .confirm-row{
+    display:flex;
+    align-items:flex-start;
+    gap:10px;
+    background:var(--bg-raised);
+    border:1px solid var(--border);
+    border-radius:8px;
+    padding:12px 14px;
+  }
+  .confirm-row input[type=checkbox]{
+    margin-top:2px;
+    width:16px;height:16px;
+    accent-color:var(--accent-cyan);
+    flex-shrink:0;
+  }
+  .confirm-row label{font-size:13px;line-height:1.5;cursor:pointer;}
+  .confirm-row .sub{display:block;color:var(--text-muted);font-size:11.5px;margin-top:3px;}
+  .locked-overlay{
+    position:relative;
+  }
+  .locked-overlay.is-locked > *:not(.lock-msg){
+    opacity:0.35;
+    pointer-events:none;
+    filter:grayscale(0.4);
+  }
+  .lock-msg{
+    display:none;
+    align-items:center;
+    gap:8px;
+    font-size:12.5px;
+    color:var(--text-muted);
+    font-family:var(--mono);
+    padding:10px 0 0;
+  }
+  .locked-overlay.is-locked .lock-msg{display:flex;}
+  .mode-tabs{
+    display:flex;
+    gap:4px;
+    margin-bottom:22px;
+    border-bottom:1px solid var(--border);
+  }
+  .mode-tab{
+    background:none;
+    border:none;
+    color:var(--text-muted);
+    font-family:var(--sans);
+    font-size:13.5px;
+    font-weight:600;
+    padding:10px 16px;
+    cursor:pointer;
+    border-bottom:2px solid transparent;
+    margin-bottom:-1px;
+  }
+  .mode-tab:hover{color:var(--text-primary);}
+  .mode-tab.active{color:var(--accent-amber);border-bottom-color:var(--accent-amber);}
+  @media (max-width:640px){
+    .layout{grid-template-columns:1fr;}
+    .rail{display:none;}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <p class="eyebrow">Customer file &rarr; Import template</p>
+  <h1>Import Tool</h1>
+  <p class="subtitle">Drop in a customer file. It'll find the data table, match the columns to your import template, and let you check the mapping before exporting.</p>
+
+  <div class="mode-tabs" role="tablist">
+    <button class="mode-tab active" data-mode="survey" id="tabSurvey">Survey Stations</button>
+    <button class="mode-tab" data-mode="plans" id="tabPlans">Plans</button>
+  </div>
+
+  <div class="layout">
+    <div class="rail" id="rail"><div class="rail-spine"></div><div class="rail-empty" id="railEmpty">MD (ft)</div></div>
+
+    <div>
+      <div id="errorBox" style="display:none" class="error-box"></div>
+
+      <div class="panel step-panel" id="step1Panel">
+        <div class="step-head">
+          <span class="step-num">1</span>
+          <span class="step-title">Well details</span>
+        </div>
+        <label class="field-label" for="wellNameInput">Well name</label>
+        <input class="well-input" id="wellNameInput" type="text" placeholder="e.g. Example Well 1H">
+        <p class="hint" style="margin-top:-8px;">Optional. Used to name the exported file.</p>
+      </div>
+
+      <div id="step2Wrap">
+        <div id="dropZone" class="panel drop">
+          <div class="step-head">
+            <span class="step-num" id="step2Badge">2</span>
+            <span class="step-title">Drop customer file here, or click to browse</span>
+          </div>
+          <p class="drop-sub">Accepts .xlsx, .xls, or .csv</p>
+          <input type="file" id="fileInput" accept=".xlsx,.xls,.csv">
+        </div>
+      </div>
+
+      <div id="workArea" style="display:none">
+        <div class="panel" style="margin-bottom:0;">
+          <div class="step-head">
+            <span class="step-num done">3</span>
+            <span class="step-title">Map columns &amp; export</span>
+          </div>
+          <div class="status-row" style="margin-top:-6px;">
+            <span class="filename" id="filenameLabel"></span>
+            <button class="reset-btn" id="resetBtn">Upload a different file</button>
+          </div>
+
+          <p class="section-label">Column mapping</p>
+          <div class="map-grid" id="mapGrid"></div>
+
+          <p class="section-label">Preview</p>
+          <div class="preview-wrap">
+            <table>
+              <thead><tr id="previewHead"></tr></thead>
+              <tbody id="previewBody"></tbody>
+            </table>
+          </div>
+
+          <div class="footer-row">
+            <span class="row-count" id="rowCount"></span>
+            <button class="export-btn" id="exportBtn">Export import file (.csv)</button>
+          </div>
+          <p class="hint">Date / EventTime aren't in customer files, so they're stamped with the export time (the importer rejects a blank value there) — edit them afterward if you need the actual survey/plan date instead.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const MODES = {
+  survey: {
+    label: "Survey Stations",
+    recordLabel: "Survey File",
+    templateColumns: ["MD (ft)","Inc","Azi","TVD","N-S","E-W","VS","DLS","Date"],
+    mappableColumns: ["MD (ft)","Inc","Azi","TVD","N-S","E-W","VS","DLS"],
+    timestampColumns: ["Date"],
+    aliases: {
+      "MD (ft)": ["md (ft)","md(ft)","measured depth","measureddepth","md"],
+      "Inc": ["inclination","inc"],
+      "Azi": ["azimuth","azi"],
+      "TVD": ["true vertical depth(tvd)","true vertical depth","tvd"],
+      "N-S": ["local n/-s","local ns","n/s","n-s","ns","north-south","north"],
+      "E-W": ["local e/-w","local ew","e/w","e-w","ew","east-west","east"],
+      "VS": ["vertical section","vs","vert sect"],
+      "DLS": ["dogleg severity","dls"]
+    }
+  },
+  plans: {
+    label: "Plans",
+    recordLabel: "Plan",
+    templateColumns: ["MD (ft)","Inc","Azi","TVD","NS","EW","VS","DLS","Date","EventTime"],
+    mappableColumns: ["MD (ft)","Inc","Azi","TVD","NS","EW","VS","DLS"],
+    timestampColumns: ["Date","EventTime"],
+    aliases: {
+      "MD (ft)": ["md (ft)","md(ft)","measured depth","measureddepth","md"],
+      "Inc": ["inclination","inc"],
+      "Azi": ["azimuth","azi"],
+      "TVD": ["true vertical depth(tvd)","true vertical depth","tvd"],
+      "NS": ["local n/-s","local ns","n/s","n-s","ns","north-south","north"],
+      "EW": ["local e/-w","local ew","e/w","e-w","ew","east-west","east"],
+      "VS": ["vertical section","vs","vert sect"],
+      "DLS": ["dogleg severity","dls"]
+    }
+  }
+};
+
+let currentMode = 'survey';
+function mode(){ return MODES[currentMode]; }
+
+let state = { headerRow: [], dataRows: [], mapping: {}, timestamp: null };
+
+function nowIsoMicros(){
+  // The target importer expects Date/EventTime as ISO 8601 with 6
+  // fractional digits (e.g. "2026-09-17T06:31:10.484606"). JS only gives
+  // millisecond precision, so the remaining 3 digits are padded with zeros
+  // rather than leaving the field blank (a blank value fails the import).
+  const d = new Date();
+  const pad = (n, w = 2) => String(n).padStart(w, '0');
+  const y = d.getFullYear();
+  const mo = pad(d.getMonth() + 1);
+  const day = pad(d.getDate());
+  const h = pad(d.getHours());
+  const mi = pad(d.getMinutes());
+  const s = pad(d.getSeconds());
+  const ms = pad(d.getMilliseconds(), 3);
+  return `${y}-${mo}-${day}T${h}:${mi}:${s}.${ms}000`;
+}
+
+function sanitizeFilename(s){
+  return String(s || "").trim().replace(/[^a-z0-9\-\_ ]/gi, "").replace(/\s+/g, "_");
+}
+
+function setMode(key){
+  if (key === currentMode) return;
+  currentMode = key;
+  document.querySelectorAll('.mode-tab').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.mode === key);
+  });
+  resetTool();
+}
+
+function cellMatchesAlias(n, alias){
+  if (n === alias) return true;
+  if (!n.includes(alias)) return false;
+  // Guard: generic aliases like "north"/"east" should not match unrelated
+  // "Grid North"/"Grid East" columns just because the word appears inside
+  // them. Only let that happen if the alias itself also mentions "grid".
+  if (n.includes('grid') && !alias.includes('grid')) return false;
+  return true;
+}
+
+function normalize(cell){
+  return String(cell == null ? "" : cell)
+    .trim()
+    .toLowerCase()
+    .replace(/[()]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function isNumericCell(cell){
+  if (cell === null || cell === undefined) return false;
+  const s = String(cell).trim();
+  if (s === "") return false;
+  return !isNaN(parseFloat(s)) && isFinite(Number(s));
+}
+
+function firstNonEmpty(row){
+  for (const c of row){ if (c !== null && c !== undefined && String(c).trim() !== "") return c; }
+  return null;
+}
+
+function scoreRow(row){
+  let matched = new Set();
+  const mappable = mode().mappableColumns;
+  const aliases = mode().aliases;
+  row.forEach(cell => {
+    const n = normalize(cell);
+    if (!n) return;
+    for (const target of mappable){
+      if (matched.has(target)) continue;
+      for (const alias of aliases[target]){
+        if (cellMatchesAlias(n, alias)){ matched.add(target); break; }
+      }
+    }
+  });
+  return matched.size;
+}
+
+function rowIsNumericStart(row, colIdx){
+  // Prefer checking the actual mapped MD column when we know it — the
+  // leading column in customer files is sometimes a blank/decorative
+  // spacer rather than real data, so anchoring to array index 0 is
+  // fragile. Fall back to "first non-empty cell" when no MD column has
+  // been resolved yet (e.g. before a header is chosen).
+  if (colIdx !== undefined && colIdx !== -1 && colIdx !== null){
+    const v = cellValue(row, colIdx);
+    return v !== null && isNumericCell(v);
+  }
+  const v = firstNonEmpty(row);
+  return v !== null && isNumericCell(v);
+}
+
+function findHeaderAndData(rows){
+  let candidates = [];
+  for (let i = 0; i < rows.length; i++){
+    const s = scoreRow(rows[i]);
+    if (s >= 3) candidates.push({ index: i, score: s });
+  }
+  if (candidates.length === 0) return null;
+
+  // Resolve each candidate's MD column up front so the "is this the data
+  // table" and "where does the table end" checks look at the real MD
+  // value instead of assuming column 0 is meaningful.
+  candidates.forEach(c => {
+    c.mdIdx = buildMapping(rows[c.index])["MD (ft)"];
+  });
+
+  let chosen = null;
+  for (let i = candidates.length - 1; i >= 0; i--){
+    const c = candidates[i];
+    const nextRow = rows[c.index + 1];
+    if (nextRow && rowIsNumericStart(nextRow, c.mdIdx)){ chosen = c; break; }
+  }
+  if (!chosen){
+    chosen = candidates.reduce((a,b) => b.score > a.score ? b : a, candidates[0]);
+  }
+
+  const headerRow = rows[chosen.index];
+  const dataRows = [];
+  for (let i = chosen.index + 1; i < rows.length; i++){
+    const row = rows[i];
+    if (!row || firstNonEmpty(row) === null) break;
+    if (!rowIsNumericStart(row, chosen.mdIdx)) break;
+    dataRows.push(row);
+  }
+  return { headerRow, dataRows };
+}
+
+function buildMapping(headerRow){
+  const mapping = {};
+  const aliases = mode().aliases;
+  mode().mappableColumns.forEach(target => {
+    let found = -1;
+    headerRow.forEach((cell, idx) => {
+      if (found !== -1) return;
+      const n = normalize(cell);
+      if (!n) return;
+      for (const alias of aliases[target]){
+        if (cellMatchesAlias(n, alias)){ found = idx; break; }
+      }
+    });
+    mapping[target] = found;
+  });
+  return mapping;
+}
+
+function showError(msg){
+  const box = document.getElementById('errorBox');
+  box.textContent = msg;
+  box.style.display = msg ? 'block' : 'none';
+}
+
+function renderMapGrid(){
+  const grid = document.getElementById('mapGrid');
+  grid.innerHTML = "";
+  mode().mappableColumns.forEach(target => {
+    const card = document.createElement('div');
+    card.className = 'map-card';
+    const idx = state.mapping[target];
+    const matched = idx !== -1 && idx !== undefined;
+
+    const targetRow = document.createElement('div');
+    targetRow.className = 'target';
+    targetRow.innerHTML = `<span>${target}</span><span class="pill ${matched ? 'ok':'no'}">${matched ? 'matched':'not found'}</span>`;
+    card.appendChild(targetRow);
+
+    const select = document.createElement('select');
+    const noneOpt = document.createElement('option');
+    noneOpt.value = -1;
+    noneOpt.textContent = "— leave blank —";
+    select.appendChild(noneOpt);
+    state.headerRow.forEach((cell, i) => {
+      const label = String(cell == null ? "" : cell).trim();
+      if (!label) return;
+      const opt = document.createElement('option');
+      opt.value = i;
+      opt.textContent = label;
+      if (i === idx) opt.selected = true;
+      select.appendChild(opt);
+    });
+    if (idx === -1 || idx === undefined) noneOpt.selected = true;
+
+    select.addEventListener('change', (e) => {
+      state.mapping[target] = parseInt(e.target.value, 10);
+      renderMapGrid();
+      renderPreview();
+      renderRail();
+    });
+
+    card.appendChild(select);
+    grid.appendChild(card);
+  });
+}
+
+function cellValue(row, idx){
+  if (idx === undefined || idx === -1 || idx === null) return null;
+  const v = row[idx];
+  return (v === undefined) ? null : v;
+}
+
+function TEMPLATE_COLUMNS_CURRENT(){ return mode().templateColumns; }
+
+function renderPreview(){
+  const head = document.getElementById('previewHead');
+  const body = document.getElementById('previewBody');
+  head.innerHTML = "";
+  body.innerHTML = "";
+
+  TEMPLATE_COLUMNS_CURRENT().forEach(col => {
+    const th = document.createElement('th');
+    th.textContent = col;
+    head.appendChild(th);
+  });
+
+  const rowsToShow = state.dataRows.slice(0, 12);
+  rowsToShow.forEach(row => {
+    const tr = document.createElement('tr');
+    TEMPLATE_COLUMNS_CURRENT().forEach(col => {
+      const td = document.createElement('td');
+      if (mode().timestampColumns.includes(col)){
+        td.textContent = state.timestamp || "";
+        td.className = "";
+      } else {
+        const v = cellValue(row, state.mapping[col]);
+        if (v === null || v === ""){
+          td.textContent = "—";
+          td.className = "blank";
+        } else {
+          td.textContent = v;
+        }
+      }
+      tr.appendChild(td);
+    });
+    body.appendChild(tr);
+  });
+
+  document.getElementById('rowCount').textContent =
+    `${state.dataRows.length} survey row${state.dataRows.length === 1 ? '' : 's'} found` +
+    (state.dataRows.length > 12 ? ' (showing first 12)' : '');
+
+  document.getElementById('exportBtn').disabled = state.dataRows.length === 0;
+}
+
+function renderRail(){
+  const rail = document.getElementById('rail');
+  const empty = document.getElementById('railEmpty');
+  rail.querySelectorAll('.rail-tick').forEach(t => t.remove());
+
+  const mdIdx = state.mapping["MD (ft)"];
+  if (mdIdx === -1 || mdIdx === undefined || state.dataRows.length === 0){
+    empty.style.display = 'flex';
+    return;
+  }
+  empty.style.display = 'none';
+
+  const mdValues = state.dataRows
+    .map(r => parseFloat(cellValue(r, mdIdx)))
+    .filter(v => !isNaN(v));
+  if (mdValues.length === 0) return;
+
+  const min = Math.min(...mdValues);
+  const max = Math.max(...mdValues);
+  const span = max - min || 1;
+  const railHeight = rail.clientHeight || 420;
+  const tickCount = Math.min(8, mdValues.length);
+
+  for (let i = 0; i < tickCount; i++){
+    const frac = i / (tickCount - 1 || 1);
+    const val = min + frac * span;
+    const y = 16 + frac * (railHeight - 32);
+    const tick = document.createElement('div');
+    tick.className = 'rail-tick';
+    tick.style.top = y + 'px';
+    tick.textContent = Math.round(val);
+    rail.appendChild(tick);
+  }
+}
+
+function toArrayRows(file, cb){
+  const name = file.name.toLowerCase();
+  if (name.endsWith('.csv')){
+    // Customer files aren't reliably UTF-8 (older exports are commonly
+    // Windows-1252 / ISO-8859-1, e.g. curly quotes, degree symbols, or a
+    // stray non-breaking space used as a spacer column). Parsing those
+    // bytes as UTF-8 silently corrupts a cell instead of erroring, which
+    // can make an otherwise-valid data row look non-numeric/non-empty and
+    // get dropped. Try strict UTF-8 first; fall back to windows-1252 if
+    // the bytes aren't valid UTF-8.
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const bytes = new Uint8Array(e.target.result);
+      let text;
+      try {
+        text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      } catch (err) {
+        text = new TextDecoder('windows-1252').decode(bytes);
+      }
+      Papa.parse(text, {
+        complete: (res) => cb(null, res.data),
+        error: (err) => cb(err)
+      });
+    };
+    reader.onerror = (err) => cb(err);
+    reader.readAsArrayBuffer(file);
+  } else {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      try {
+        const wb = XLSX.read(e.target.result, { type: 'array' });
+        const sheet = wb.Sheets[wb.SheetNames[0]];
+        const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: null });
+        cb(null, rows);
+      } catch (err){ cb(err); }
+    };
+    reader.onerror = (err) => cb(err);
+    reader.readAsArrayBuffer(file);
+  }
+}
+
+function handleFile(file){
+  showError("");
+  toArrayRows(file, (err, rows) => {
+    if (err){
+      showError("Couldn't read that file: " + (err.message || err));
+      return;
+    }
+    const result = findHeaderAndData(rows || []);
+    if (!result || result.dataRows.length === 0){
+      showError("Couldn't find a data table in this file. Try a different file, or check that it has recognizable column headers (MD, Inc, Azi, TVD, etc.).");
+      return;
+    }
+    state.headerRow = result.headerRow;
+    state.dataRows = result.dataRows;
+    state.mapping = buildMapping(result.headerRow);
+    state.timestamp = nowIsoMicros();
+
+    document.getElementById('filenameLabel').textContent = file.name;
+    document.getElementById('dropZone').style.display = 'none';
+    document.getElementById('workArea').style.display = 'block';
+
+    renderMapGrid();
+    renderPreview();
+    renderRail();
+  });
+}
+
+function exportCsv(){
+  const cols = TEMPLATE_COLUMNS_CURRENT();
+  const timestampCols = mode().timestampColumns;
+  const timestamp = state.timestamp || nowIsoMicros();
+  const lines = [cols.join(",")];
+  state.dataRows.forEach(row => {
+    const line = cols.map(col => {
+      if (timestampCols.includes(col)) return timestamp;
+      const v = cellValue(row, state.mapping[col]);
+      return (v === null || v === undefined) ? "" : String(v);
+    });
+    lines.push(line.join(","));
+  });
+  const csv = lines.join("\n");
+  const blob = new Blob([csv], { type: 'text/csv' });
+  const url = URL.createObjectURL(blob);
+  const wellName = sanitizeFilename(document.getElementById('wellNameInput').value);
+  const suffix = currentMode === 'plans' ? '_plan_import' : '_survey_import';
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = (wellName ? wellName + suffix : 'import' + suffix) + '.csv';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+function resetTool(){
+  state = { headerRow: [], dataRows: [], mapping: {}, timestamp: null };
+  document.getElementById('dropZone').style.display = 'block';
+  document.getElementById('workArea').style.display = 'none';
+  document.getElementById('fileInput').value = '';
+  showError("");
+  renderRail();
+}
+
+const dropZone = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+dropZone.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', (e) => { if (e.target.files[0]) handleFile(e.target.files[0]); });
+dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('drag'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag'));
+dropZone.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dropZone.classList.remove('drag');
+  if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+});
+document.getElementById('resetBtn').addEventListener('click', resetTool);
+document.getElementById('exportBtn').addEventListener('click', exportCsv);
+document.getElementById('tabSurvey').addEventListener('click', () => setMode('survey'));
+document.getElementById('tabPlans').addEventListener('click', () => setMode('plans'));
+
+renderRail();
+</script>
+</body>
+</html>
