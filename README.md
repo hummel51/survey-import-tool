@@ -1,7 +1,6 @@
 # Survey / Plan Import Tool
 
-Converts messy survey and plan files (Excel or CSV) into a clean,
-standard import template format.
+AI-assisted build, JavaScript · GitHub · Replaced a confusing process with clear steps, cutting time per import, including help calls, from 10–15 minutes to 2–5
 
 ## Problem
 Customer files arrive in inconsistent layouts: extra header rows,
